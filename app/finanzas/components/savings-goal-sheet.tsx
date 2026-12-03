@@ -3,14 +3,14 @@
 import { useState } from 'react'
 import { IconTrash } from '@tabler/icons-react'
 import { formatMoney, maskAmount, parseDecimalInput } from '@/lib/finanzas/money'
-import { ALLOCATION_TYPE_LABEL } from '@/lib/finanzas/savings'
-import { CURRENCIES, type Currency, type SavingsAllocationType } from '@/lib/finanzas/types'
+import { ALLOCATION_TYPE_LABEL, SAVINGS_KINDS, SAVINGS_KIND_CHOICE } from '@/lib/finanzas/savings'
+import { CURRENCIES, type Currency, type SavingsAllocationType, type SavingsKind } from '@/lib/finanzas/types'
 import { Btn, Sheet } from './ui'
 import { useFinanzas } from './data-context'
 
-/** Crear o editar un ahorro — nombre, moneda, regla de reparto, meta opcional
- *  y el cajón de sastre (sprint-6-ahorro.md §4.9). La moneda se congela con el
- *  primer movimiento. */
+/** Crear o editar un ahorro — nombre libre, tipo (emergencia o meta), moneda,
+ *  regla de reparto, meta opcional y el cajón de sastre (sprint-6-ahorro.md
+ *  §4.9). La moneda se congela con el primer movimiento. */
 export function SavingsGoalSheet({ open, onClose, editingId }: { open: boolean; onClose: () => void; editingId: string | null }) {
   return (
     <Sheet open={open} onClose={onClose} title={editingId ? 'Editar ahorro' : 'Nuevo ahorro'}>
@@ -26,6 +26,7 @@ function SavingsGoalForm({ editingId, onClose }: { editingId: string | null; onC
   const hasMovements = editing ? allTx.some(t => t.savings_goal_id === editing.id) : false
 
   const [name, setName] = useState(editing?.name ?? '')
+  const [kind, setKind] = useState<SavingsKind>(editing?.kind ?? 'meta')
   const [currency, setCurrency] = useState<Currency>(editing?.input_currency ?? 'USD')
   const [isCatchall, setIsCatchall] = useState(editing?.is_catchall ?? false)
   const [allocationType, setAllocationType] = useState<SavingsAllocationType>(editing?.allocation_type ?? 'fixed')
@@ -59,6 +60,7 @@ function SavingsGoalForm({ editingId, onClose }: { editingId: string | null; onC
         allocation_value: allocationValue,
         target_amount: target,
         is_catchall: isCatchall,
+        kind,
         ...(hasMovements ? {} : { input_currency: currency }),
       })
     } else {
@@ -69,6 +71,7 @@ function SavingsGoalForm({ editingId, onClose }: { editingId: string | null; onC
         allocation_value: allocationValue,
         target_amount: target,
         is_catchall: isCatchall,
+        kind,
       })
     }
     setSubmitting(false)
@@ -94,7 +97,29 @@ function SavingsGoalForm({ editingId, onClose }: { editingId: string | null; onC
         <label className="fz-field-label" htmlFor="fz-sg-name">
           Nombre
         </label>
-        <input id="fz-sg-name" className="fz-input" value={name} onChange={e => setName(e.target.value)} placeholder="Ej. Emergencia" />
+        <input
+          id="fz-sg-name"
+          className="fz-input"
+          value={name}
+          onChange={e => setName(e.target.value)}
+          placeholder={kind === 'emergencia' ? 'Ej. Fondo de emergencia' : 'Ej. Departamento, Viaje'}
+        />
+      </div>
+
+      <div>
+        <label className="fz-field-label">Tipo</label>
+        <div className="fz-chip-row">
+          {SAVINGS_KINDS.map(k => (
+            <button key={k} type="button" className="fz-chip" data-active={kind === k} onClick={() => setKind(k)}>
+              {SAVINGS_KIND_CHOICE[k]}
+            </button>
+          ))}
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--fz-ink-3)', marginTop: 4 }}>
+          {kind === 'emergencia'
+            ? 'Va al "Fondo de emergencia" de la Home.'
+            : 'Va al "Fondo de metas" de la Home, junto a tus otras metas.'}
+        </p>
       </div>
 
       <div style={{ display: 'flex', gap: 'var(--fz-s3)' }}>
@@ -164,6 +189,9 @@ function SavingsGoalForm({ editingId, onClose }: { editingId: string | null; onC
             {allocationType === 'percent'
               ? 'Del sobrante del mes, después de cubrir los de monto fijo.'
               : 'Sale primero del sobrante; si no alcanza, la app te pregunta.'}
+          </p>
+          <p style={{ fontSize: 12, color: 'var(--fz-ink-3)', marginTop: 4 }}>
+            Es solo la sugerencia para el cierre de mes. Podés sumar plata cuando quieras con el botón &quot;Aportar&quot;.
           </p>
         </div>
       )}

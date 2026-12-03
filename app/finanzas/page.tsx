@@ -13,12 +13,13 @@ import {
 import { formatMoney, maskAmount } from '@/lib/finanzas/money'
 import { fromUsd } from '@/lib/finanzas/rates'
 import { pendingCount, fijosNeedAttention } from '@/lib/finanzas/recurring'
-import { todayISO } from '@/lib/finanzas/dates'
+import { monthYearLabel, todayISO } from '@/lib/finanzas/dates'
 import { CurrencyIcon } from './components/currency-icon'
 import { EmptyState, Panel, SectionTitle, Skeleton } from './components/ui'
 import { TxRow } from './components/tx-row'
 import { ProfileSwitcher } from './components/profile-switcher'
 import { CategoryPie } from './components/category-pie'
+import { FundsPanel } from './components/funds-panel'
 import { useFinanzas } from './components/data-context'
 
 function greeting(): string {
@@ -92,6 +93,15 @@ export default function FinanzasHome() {
   const displayCurrency = activeProfile?.display_currency ?? 'USD'
   const fmtUsd = (usd: number, opts?: { signed?: boolean }) => show(formatMoney(fromUsd(usd, displayCurrency, rates), displayCurrency, opts))
 
+  // Sprint 11 — la Home abre con el saldo de la cuenta FAVORITA del perfil
+  // (la del día a día), no con el patrimonio de todas. Mientras carga, el
+  // perfil ya dice si hay una elegida, así que el diseño no salta de uno a
+  // otro. Si la favorita se archivó o ya no existe, vuelve al patrimonio.
+  const favoriteId = activeProfile?.favorite_account_id ?? null
+  const favorite = favoriteId ? activeAccounts.find(a => a.id === favoriteId) ?? null : null
+  const showFavorite = favoriteId != null && (loading || favorite != null)
+  const monthLabel = monthYearLabel()
+
   // Misma función que usa la pantalla Fijos — evita que la Home reimplemente
   // "qué le toca este mes" por su cuenta. El tile solo aparece si hay algo
   // que de verdad requiere atención (vencido, o vence en ≤ 3 días) — no el
@@ -137,12 +147,65 @@ export default function FinanzasHome() {
 
       <div className="fz-hero-row">
         <div className="fz-hero">
-          <div className="fz-hero__label">Patrimonio total</div>
-          {loading ? (
-            <Skeleton w={180} h={40} />
+          <div className="fz-hero__label" style={{ fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>
+            {monthLabel}
+          </div>
+
+          {showFavorite ? (
+            <>
+              {loading || !favorite ? (
+                <div style={{ marginTop: 6 }}>
+                  <Skeleton w={180} h={40} />
+                </div>
+              ) : (
+                <div className="fz-hero__amount fz-tabular">{show(formatMoney(favorite.balance, favorite.currency))}</div>
+              )}
+              {favorite && (
+                <div className="fz-hero__fx">
+                  {favorite.name}
+                  {favorite.currency !== displayCurrency && <> · ≈ {fmtUsd(favorite.balance_usd)}</>}
+                </div>
+              )}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  gap: 8,
+                  marginTop: 'var(--fz-s4)',
+                  paddingTop: 'var(--fz-s3)',
+                  borderTop: '1px solid rgba(255,255,255,0.14)',
+                }}
+              >
+                <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>Patrimonio total</span>
+                {loading ? (
+                  <Skeleton w={90} h={18} />
+                ) : (
+                  <span className="fz-tabular" style={{ fontSize: 16, fontWeight: 600 }}>
+                    {fmtUsd(totalUsd)}
+                  </span>
+                )}
+              </div>
+            </>
           ) : (
-            <div className="fz-hero__amount fz-tabular">{fmtUsd(totalUsd)}</div>
+            <>
+              <div className="fz-hero__label" style={{ marginTop: 'var(--fz-s2)' }}>Patrimonio total</div>
+              {loading ? (
+                <Skeleton w={180} h={40} />
+              ) : (
+                <div className="fz-hero__amount fz-tabular">{fmtUsd(totalUsd)}</div>
+              )}
+              {!loading && (
+                <Link
+                  href="/finanzas/cuentas"
+                  style={{ display: 'inline-block', marginTop: 'var(--fz-s3)', fontSize: 12, color: 'rgba(255,255,255,0.75)', textDecoration: 'underline' }}
+                >
+                  Elegí tu cuenta favorita para verla acá en grande
+                </Link>
+              )}
+            </>
           )}
+
           <div className="fz-hero__fx">1 USD = Bs {rates.BOB.toLocaleString('en-US', { maximumFractionDigits: 2 })}</div>
         </div>
 
@@ -161,6 +224,8 @@ export default function FinanzasHome() {
           </button>
         </div>
       </div>
+
+      <FundsPanel />
 
       <Panel>
         <SectionTitle title="Ingresos y gastos" />

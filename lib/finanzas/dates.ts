@@ -22,6 +22,18 @@ export function currentMonthKey(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
+const MONTH_NAMES_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+]
+
+/** "Diciembre 2026" — el mes y el año en curso (o de la fecha que se pase),
+ *  en hora local. Los nombres van a mano: `Intl` depende del idioma del
+ *  dispositivo y no siempre capitaliza. */
+export function monthYearLabel(d: Date = new Date()): string {
+  return `${MONTH_NAMES_ES[d.getMonth()]} ${d.getFullYear()}`
+}
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 /** Fecha ISO que además EXISTE en el calendario. El regex solo mira la forma,

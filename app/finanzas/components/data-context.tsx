@@ -107,6 +107,7 @@ import {
   type PushSubscriptionRow,
   type SavingsAllocationType,
   type SavingsGoal,
+  type SavingsKind,
   type SavingsReason,
   type Transaction,
   type TransactionType,
@@ -335,10 +336,12 @@ interface DataContextValue {
     target_amount?: number | null
     target_date?: string | null
     is_catchall?: boolean
+    /** Sprint 11 — 'emergencia' o 'meta' (por defecto 'meta'). */
+    kind?: SavingsKind
   }) => Promise<MutationResult>
   updateSavingsGoal: (
     id: string,
-    patch: Partial<Pick<SavingsGoal, 'name' | 'input_currency' | 'allocation_type' | 'allocation_value' | 'target_amount' | 'target_date' | 'is_catchall' | 'archived' | 'sort_order'>>
+    patch: Partial<Pick<SavingsGoal, 'name' | 'input_currency' | 'allocation_type' | 'allocation_value' | 'target_amount' | 'target_date' | 'is_catchall' | 'archived' | 'sort_order' | 'kind'>>
   ) => Promise<MutationResult>
   deleteSavingsGoal: (id: string) => Promise<MutationResult>
   /** "Ahorrar": guarda un mes ya terminado en UN plan (§4.5). Origen y destino
@@ -346,6 +349,16 @@ interface DataContextValue {
   saveSavingsForPeriod: (input: {
     goal_id: string
     period: string
+    from_account_id: string
+    to_account_id?: string | null
+    amount: number
+    date?: string
+  }) => Promise<MutationResult>
+  /** "Aportar" (sprint 11): suma plata a UN ahorro cuando quieras, sin esperar
+   *  al cierre de mes. Mismo movimiento que "Ahorrar", pero sin mes asociado
+   *  (`savings_period` en null). Origen y destino pueden ser la misma cuenta. */
+  contributeToSavings: (input: {
+    goal_id: string
     from_account_id: string
     to_account_id?: string | null
     amount: number
@@ -391,7 +404,7 @@ interface DataContextValue {
   activeAccent: AccentKey
   switchProfile: (id: string) => void
   createProfile: (input: { name: string; accent?: AccentKey; tipo?: FinProfile['tipo']; display_currency?: Currency }) => Promise<MutationResult & { id?: string }>
-  updateProfile: (id: string, patch: Partial<Pick<FinProfile, 'name' | 'accent' | 'archived' | 'notify' | 'tipo' | 'display_currency'>>) => Promise<MutationResult>
+  updateProfile: (id: string, patch: Partial<Pick<FinProfile, 'name' | 'accent' | 'archived' | 'notify' | 'tipo' | 'display_currency' | 'favorite_account_id'>>) => Promise<MutationResult>
   /** Borra si el perfil no tiene datos en ninguna de las 14 tablas (el
    *  `DELETE` es atómico por `on delete restrict` — si falla, nada se tocó);
    *  si tiene, lo archiva en su lugar (§4.5). */
@@ -945,6 +958,8 @@ export function FinanzasDataProvider({ children }: { children: ReactNode }) {
       target_amount: g.target_amount == null ? null : toNum(g.target_amount),
       target_date: g.target_date ?? null,
       created_on: String(g.created_on).slice(0, 10),
+      // Una base sin la migración §21 no trae la columna: cuenta como meta.
+      kind: g.kind ?? 'meta',
     }))
     // budgetProjectsRes puede venir con error (tabla §20 sin migrar
     // todavía) — mismo criterio que notifPrefsRes/pushSubsRes: se ignora en
@@ -1325,6 +1340,7 @@ export function FinanzasDataProvider({ children }: { children: ReactNode }) {
         target_usd: targetUsd,
         goal_reached: g.goal_reached,
         is_catchall: g.is_catchall,
+        kind: g.kind ?? 'meta',
         archived: g.archived,
         allocation_type: g.allocation_type,
         allocation_value: g.allocation_value,
@@ -2901,6 +2917,7 @@ export function FinanzasDataProvider({ children }: { children: ReactNode }) {
         target_amount: input.target_amount != null ? normalizeAmount(input.target_amount, input.input_currency) : null,
         target_date: input.target_date ?? null,
         is_catchall: input.is_catchall ?? false,
+        kind: input.kind ?? 'meta',
       })
       if (error) return { error: isPgError(error.message) }
       await load()
@@ -2994,17 +3011,17 @@ export function FinanzasDataProvider({ children }: { children: ReactNode }) {
     [recurring, allTx, load]
   )
 
-  const saveSavingsForPeriod: DataContextValue['saveSavingsForPeriod'] = useCallback(
-    async input => {
+  /** Valida origen, destino y monto, y inserta el aporte (una transferencia
+   *  etiquetada con el ahorro). Lo comparten "Ahorrar" (organiza un mes: lleva
+   *  `period`) y "Aportar" (libre: `period` en null). */
+  const insertAporte = useCallback(
+    async (
+      goal: SavingsGoal,
+      input: { from_account_id: string; to_account_id?: string | null; amount: number; date?: string },
+      period: string | null
+    ): Promise<MutationResult> => {
       if (!supabase) return { error: 'Supabase no está configurado.' }
       if (!activeProfileId) return { error: 'No hay un perfil activo.' }
-      const goal = savingsGoals.find(g => g.id === input.goal_id)
-      if (!goal || goal.archived) return { error: 'Ahorro inválido.' }
-
-      const currentPeriod = periodStart(todayISO())
-      if (!(input.period < currentPeriod)) return { error: 'Todavía no terminó ese mes — no se sabe cuánto va a sobrar.' }
-      if (!canSaveForPeriod(goal, input.period)) return { error: 'Este ahorro no existía ese mes.' }
-      if (savedPeriodsOf(allTx, goal.id).has(input.period)) return { error: 'Ya ahorraste en este plan para ese mes.' }
 
       const fromAccount = rawAccounts.find(a => a.id === input.from_account_id)
       if (!fromAccount) return { error: 'Cuenta de origen inválida.' }
@@ -3045,13 +3062,37 @@ export function FinanzasDataProvider({ children }: { children: ReactNode }) {
         description: null,
         savings_goal_id: goal.id,
         savings_flow: 'aporte',
-        savings_period: input.period,
+        savings_period: period,
       })
       if (error) return { error: isPgError(error.message) }
       await load()
       return {}
     },
-    [savingsGoals, allTx, accounts, rawAccounts, rates, user.id, activeProfileId, load]
+    [accounts, allTx, rawAccounts, rates, user.id, activeProfileId, load]
+  )
+
+  const saveSavingsForPeriod: DataContextValue['saveSavingsForPeriod'] = useCallback(
+    async input => {
+      const goal = savingsGoals.find(g => g.id === input.goal_id)
+      if (!goal || goal.archived) return { error: 'Ahorro inválido.' }
+
+      const currentPeriod = periodStart(todayISO())
+      if (!(input.period < currentPeriod)) return { error: 'Todavía no terminó ese mes — no se sabe cuánto va a sobrar.' }
+      if (!canSaveForPeriod(goal, input.period)) return { error: 'Este ahorro no existía ese mes.' }
+      if (savedPeriodsOf(allTx, goal.id).has(input.period)) return { error: 'Ya ahorraste en este plan para ese mes.' }
+
+      return insertAporte(goal, input, input.period)
+    },
+    [savingsGoals, allTx, insertAporte]
+  )
+
+  const contributeToSavings: DataContextValue['contributeToSavings'] = useCallback(
+    async input => {
+      const goal = savingsGoals.find(g => g.id === input.goal_id)
+      if (!goal || goal.archived) return { error: 'Ahorro inválido.' }
+      return insertAporte(goal, input, null)
+    },
+    [savingsGoals, insertAporte]
   )
 
   const moveSavings: DataContextValue['moveSavings'] = useCallback(
@@ -3262,6 +3303,7 @@ export function FinanzasDataProvider({ children }: { children: ReactNode }) {
     updateSavingsGoal,
     deleteSavingsGoal,
     saveSavingsForPeriod,
+    contributeToSavings,
     moveSavings,
     budgetProjects,
     projectsView,

@@ -2032,3 +2032,46 @@ exception when duplicate_object then null; end $$;
 -- más del mismo insert/update que ya valida user_id = auth.uid() y el
 -- profile_id propio (§18.7 del Sprint 8) — la FK compuesta de arriba ya
 -- cierra el cruce entre perfiles a nivel de dato.
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- 21. Sprint 11 — Fondos con tipo, aporte libre y cuenta favorita
+-- ═══════════════════════════════════════════════════════════════════════
+-- Se puede volver a pegar entero: cada paso es idempotente y no toca datos.
+
+-- 21.1 Tipo de fondo. Un ahorro es de emergencia o es una meta (departamento,
+-- viaje...). La inversión NO es un tipo de ahorro: va aparte. Los ahorros que
+-- ya existían quedan como 'meta' — se cambian a mano desde "Editar ahorro".
+alter table public.fin_savings_goals
+  add column if not exists kind text not null default 'meta'
+  check (kind in ('emergencia','meta'));
+
+-- 21.2 Aporte libre. Hasta ahora todo aporte tenía que declarar qué mes
+-- organizaba (`savings_period`). Un aporte hecho cuando quieras, con el botón
+-- "Aportar", no organiza ningún mes: queda con `savings_period` en null. La
+-- regla se relaja SOLO en ese punto: el período sigue siendo exclusivo de un
+-- aporte (un retiro o un traslado no pueden traerlo).
+alter table public.fin_transactions drop constraint if exists fin_tx_savings_shape;
+do $$ begin
+  alter table public.fin_transactions
+    add constraint fin_tx_savings_shape check (
+      (savings_goal_id is null
+        and savings_flow is null and savings_reason is null and savings_period is null)
+      or
+      (savings_goal_id is not null
+        and savings_flow is not null
+        and (savings_reason is not null) = (savings_flow = 'retiro')
+        and (savings_period is null or savings_flow = 'aporte'))
+    );
+exception when duplicate_object then null;
+end $$;
+
+-- 21.3 Cuenta favorita de cada perfil: la que la Home muestra en grande. Una
+-- columna en el perfil (no una marca en cada cuenta) para que elegir otra sea
+-- un solo UPDATE, sin dos filas que puedan quedar marcadas a la vez. Si la
+-- cuenta se borra, el perfil simplemente se queda sin favorita.
+alter table public.fin_profiles
+  add column if not exists favorite_account_id uuid references public.fin_accounts(id) on delete set null;
+
+-- 21.4 Que la API de Supabase vea las columnas nuevas ya: sin esto, el caché
+-- de esquema puede tardar y la app dice "Could not find the '...' column".
+notify pgrst, 'reload schema';

@@ -7,19 +7,33 @@ import { freeByAccount } from '@/lib/finanzas/savings'
 import { Btn, Sheet } from './ui'
 import { useFinanzas } from './data-context'
 
-/** "Ahorrar": fondear UN plan para el mes pasado (sprint-6-ahorro.md §4.5).
- *  El origen sale de la plata libre en la moneda del plan; el destino, por
- *  defecto la misma cuenta (guardar sin mover de banco). */
-export function SavingsSaveSheet({ open, onClose, goalId }: { open: boolean; onClose: () => void; goalId: string | null }) {
+/** Dos usos de la misma hoja:
+ *  - "Ahorrar" (`free` falso): fondear UN plan para el mes pasado (sprint-6
+ *    §4.5), con el monto acordado ya cargado.
+ *  - "Aportar" (`free`): sumar plata a un ahorro cuando quieras, sin mes y sin
+ *    monto sugerido (sprint 11).
+ *  En los dos, el origen sale de la plata libre en la moneda del ahorro y el
+ *  destino es, por defecto, la misma cuenta (guardar sin mover de banco). */
+export function SavingsSaveSheet({
+  open,
+  onClose,
+  goalId,
+  free = false,
+}: {
+  open: boolean
+  onClose: () => void
+  goalId: string | null
+  free?: boolean
+}) {
   return (
-    <Sheet open={open} onClose={onClose} title="Ahorrar">
-      {open && goalId && <SavingsSaveForm key={goalId} goalId={goalId} onClose={onClose} />}
+    <Sheet open={open} onClose={onClose} title={free ? 'Aportar' : 'Ahorrar'}>
+      {open && goalId && <SavingsSaveForm key={`${goalId}:${free}`} goalId={goalId} free={free} onClose={onClose} />}
     </Sheet>
   )
 }
 
-function SavingsSaveForm({ goalId, onClose }: { goalId: string; onClose: () => void }) {
-  const { savingsGoals, savingsView, accounts, allTx, saveSavingsForPeriod, hidden } = useFinanzas()
+function SavingsSaveForm({ goalId, free: isFree, onClose }: { goalId: string; free: boolean; onClose: () => void }) {
+  const { savingsGoals, savingsView, accounts, allTx, saveSavingsForPeriod, contributeToSavings, hidden } = useFinanzas()
   const goal = savingsGoals.find(g => g.id === goalId)
   const view = savingsView.goals.find(g => g.goal_id === goalId)
   const period = savingsView.period
@@ -33,7 +47,7 @@ function SavingsSaveForm({ goalId, onClose }: { goalId: string; onClose: () => v
 
   const [fromId, setFromId] = useState(() => options[0]?.id ?? '')
   const [toId, setToId] = useState(() => options[0]?.id ?? '')
-  const [amountRaw, setAmountRaw] = useState(() => (view?.pending_amount_native != null ? String(view.pending_amount_native) : ''))
+  const [amountRaw, setAmountRaw] = useState(() => (!isFree && view?.pending_amount_native != null ? String(view.pending_amount_native) : ''))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -50,13 +64,20 @@ function SavingsSaveForm({ goalId, onClose }: { goalId: string; onClose: () => v
     if (!amount || amount <= 0) return setError('Ingresá un monto válido.')
 
     setSubmitting(true)
-    const result = await saveSavingsForPeriod({
-      goal_id: goalId,
-      period,
-      from_account_id: fromId,
-      to_account_id: toId || fromId,
-      amount,
-    })
+    const result = isFree
+      ? await contributeToSavings({
+          goal_id: goalId,
+          from_account_id: fromId,
+          to_account_id: toId || fromId,
+          amount,
+        })
+      : await saveSavingsForPeriod({
+          goal_id: goalId,
+          period,
+          from_account_id: fromId,
+          to_account_id: toId || fromId,
+          amount,
+        })
     setSubmitting(false)
     if (result.error) return setError(result.error)
     onClose()
@@ -66,8 +87,14 @@ function SavingsSaveForm({ goalId, onClose }: { goalId: string; onClose: () => v
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--fz-s4)' }}>
       <div>
         <div style={{ fontWeight: 700 }}>{goal.name}</div>
-        <div style={{ fontSize: 13, color: 'var(--fz-ink-3)' }}>Organizando {periodLabel(period)}</div>
-        {view.pending_amount_native != null && (
+        {!isFree && <div style={{ fontSize: 13, color: 'var(--fz-ink-3)' }}>Organizando {periodLabel(period)}</div>}
+        {isFree && (
+          <div style={{ fontSize: 13, color: 'var(--fz-ink-3)' }}>
+            Llevás {show(formatMoney(view.balance_native, goal.input_currency))}
+            {view.target_native != null && <> de {show(formatMoney(view.target_native, goal.input_currency))}</>}
+          </div>
+        )}
+        {!isFree && view.pending_amount_native != null && (
           <div style={{ fontSize: 14, marginTop: 6 }}>
             Acordaste guardar{' '}
             <strong className="fz-tabular">{show(formatMoney(view.pending_amount_native, goal.input_currency))}</strong>
@@ -80,8 +107,8 @@ function SavingsSaveForm({ goalId, onClose }: { goalId: string; onClose: () => v
 
       {options.length === 0 ? (
         <p style={{ fontSize: 13, color: 'var(--fz-ink-2)' }}>
-          No hay plata libre en {goal.input_currency} para guardar este mes. Convertí a {goal.input_currency} con una transferencia
-          y volvé.
+          No hay plata libre en {goal.input_currency} para {isFree ? 'aportar' : 'guardar este mes'}. Si tu plata está en otra moneda,
+          convertila a {goal.input_currency} con una transferencia (botón Transferir en la Home) y volvé.
         </p>
       ) : (
         <>
@@ -153,7 +180,7 @@ function SavingsSaveForm({ goalId, onClose }: { goalId: string; onClose: () => v
       )}
 
       <Btn variant="primary" block onClick={handleSubmit} disabled={submitting || options.length === 0}>
-        {submitting ? 'Guardando…' : 'Ahorrar'}
+        {submitting ? 'Guardando…' : isFree ? 'Aportar' : 'Ahorrar'}
       </Btn>
     </div>
   )

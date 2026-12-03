@@ -5,7 +5,7 @@ import { IconPigMoney, IconPlus } from '@tabler/icons-react'
 import { formatMoney, maskAmount } from '@/lib/finanzas/money'
 import { fromUsd } from '@/lib/finanzas/rates'
 import { periodLabel } from '@/lib/finanzas/budgets'
-import type { SavingsGoalView } from '@/lib/finanzas/savings'
+import { fundsBreakdown, type SavingsGoalView } from '@/lib/finanzas/savings'
 import { Btn, EmptyState, Panel } from '../components/ui'
 import { SavingsGoalSheet } from '../components/savings-goal-sheet'
 import { SavingsSaveSheet } from '../components/savings-save-sheet'
@@ -16,7 +16,8 @@ import { useFinanzas } from '../components/data-context'
 export default function AhorroPage() {
   const { loading, error, savingsView, rates, activeProfile, hidden } = useFinanzas()
   const [goalSheet, setGoalSheet] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
-  const [saveSheet, setSaveSheet] = useState<string | null>(null)
+  // `free`: "Aportar" (cuando quieras) vs. "Ahorrar" (organiza el mes pasado).
+  const [saveSheet, setSaveSheet] = useState<{ id: string; free: boolean } | null>(null)
   const [moveSheet, setMoveSheet] = useState<string | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
 
@@ -24,6 +25,7 @@ export default function AhorroPage() {
   const displayCurrency = activeProfile?.display_currency ?? 'USD'
   const fmtUsd = (usd: number) => show(formatMoney(fromUsd(usd, displayCurrency, rates), displayCurrency))
   const visible = savingsView.goals.filter(g => !g.archived)
+  const groups = fundsBreakdown(savingsView.goals).filter(g => g.goals.length > 0)
   // Sprint 10 §4.5 — mismo fin_savings_goals, mismo mecanismo: solo el
   // título cambia de tono en un perfil de negocio (reinversión, no ahorro personal).
   const negocio = activeProfile?.tipo === 'negocio'
@@ -70,13 +72,24 @@ export default function AhorroPage() {
           )}
 
           <Panel>
-            {visible.map(g => (
-              <GoalCard
-                key={g.goal_id}
-                view={g}
-                onOpen={() => setDetailId(g.goal_id)}
-                onSave={() => setSaveSheet(g.goal_id)}
-              />
+            {groups.map((group, i) => (
+              <div key={group.kind} style={{ marginTop: i === 0 ? 0 : 'var(--fz-s5)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--fz-ink-2)' }}>{group.label}</span>
+                  <span className="fz-tabular" style={{ fontSize: 13, fontWeight: 700 }}>
+                    {fmtUsd(group.total_usd)}
+                  </span>
+                </div>
+                {group.goals.map(g => (
+                  <GoalCard
+                    key={g.goal_id}
+                    view={g}
+                    onOpen={() => setDetailId(g.goal_id)}
+                    onSave={() => setSaveSheet({ id: g.goal_id, free: false })}
+                    onContribute={() => setSaveSheet({ id: g.goal_id, free: true })}
+                  />
+                ))}
+              </div>
             ))}
           </Panel>
 
@@ -90,12 +103,17 @@ export default function AhorroPage() {
       )}
 
       <SavingsGoalSheet open={goalSheet.open} editingId={goalSheet.id} onClose={() => setGoalSheet({ open: false, id: null })} />
-      <SavingsSaveSheet open={saveSheet != null} goalId={saveSheet} onClose={() => setSaveSheet(null)} />
+      <SavingsSaveSheet open={saveSheet != null} goalId={saveSheet?.id ?? null} free={saveSheet?.free ?? false} onClose={() => setSaveSheet(null)} />
       <SavingsMoveSheet open={moveSheet != null} goalId={moveSheet} onClose={() => setMoveSheet(null)} />
       <SavingsDetailSheet
         open={detailId != null}
         goalId={detailId}
         onClose={() => setDetailId(null)}
+        onContribute={() => {
+          const id = detailId
+          setDetailId(null)
+          if (id) setSaveSheet({ id, free: true })
+        }}
         onEdit={() => {
           const id = detailId
           setDetailId(null)
@@ -111,7 +129,17 @@ export default function AhorroPage() {
   )
 }
 
-function GoalCard({ view, onOpen, onSave }: { view: SavingsGoalView; onOpen: () => void; onSave: () => void }) {
+function GoalCard({
+  view,
+  onOpen,
+  onSave,
+  onContribute,
+}: {
+  view: SavingsGoalView
+  onOpen: () => void
+  onSave: () => void
+  onContribute: () => void
+}) {
   const { hidden } = useFinanzas()
   const show = (t: string) => maskAmount(t, hidden)
   const pending = view.pending_amount_native != null && view.pending_amount_native > 0
@@ -165,22 +193,31 @@ function GoalCard({ view, onOpen, onSave }: { view: SavingsGoalView; onOpen: () 
         </div>
       </div>
 
-      {pending && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 }}>
-          <span style={{ fontSize: 13, color: 'var(--fz-ink-2)' }}>
-            Acordaste {show(formatMoney(view.pending_amount_native!, view.currency))}
-            {view.pending_capped && ' (ajustá al guardar)'}
-          </span>
-          <button
-            type="button"
-            className="fz-btn fz-btn--sm"
-            style={{ background: 'var(--fz-save-tint)', color: 'var(--fz-save-text)' }}
-            onClick={onSave}
-          >
-            Ahorrar
-          </button>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 }}>
+        <span style={{ fontSize: 13, color: 'var(--fz-ink-2)', minWidth: 0 }}>
+          {pending && (
+            <>
+              Acordaste {show(formatMoney(view.pending_amount_native!, view.currency))}
+              {view.pending_capped && ' (ajustá al guardar)'}
+            </>
+          )}
+        </span>
+        <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+          {pending && (
+            <button
+              type="button"
+              className="fz-btn fz-btn--sm"
+              style={{ background: 'var(--fz-save-tint)', color: 'var(--fz-save-text)' }}
+              onClick={onSave}
+            >
+              Ahorrar
+            </button>
+          )}
+          <Btn size="sm" variant="soft" onClick={onContribute}>
+            <IconPlus size={14} /> Aportar
+          </Btn>
         </div>
-      )}
+      </div>
     </div>
   )
 }

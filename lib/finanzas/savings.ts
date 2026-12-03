@@ -13,7 +13,7 @@
 import { periodRange, periodStart, previousPeriod, toNative } from './budgets'
 import { round2, roundFor } from './money'
 import { toUsd, usdPerUnit } from './rates'
-import type { Currency, RatesMap, SavingsAllocationType, SavingsGoal } from './types'
+import type { Currency, RatesMap, SavingsAllocationType, SavingsGoal, SavingsKind } from './types'
 
 /* ─── El mes como fecha — re-export, no se duplica ─────────────────────── */
 
@@ -329,6 +329,8 @@ export interface SavingsGoalView {
   target_usd: number | null
   goal_reached: boolean
   is_catchall: boolean
+  /** Sprint 11 — 'emergencia' o 'meta': en qué grupo cae en la Home. */
+  kind: SavingsKind
   archived: boolean
   allocation_type: SavingsAllocationType
   allocation_value: number
@@ -390,4 +392,45 @@ export const SAVINGS_REASON_LABEL: Record<string, string> = {
 export const ALLOCATION_TYPE_LABEL: Record<SavingsAllocationType, string> = {
   fixed: 'Monto fijo',
   percent: 'Porcentaje del sobrante',
+}
+
+/* ─── Fondos por tipo (sprint 11) ─────────────────────────────────────── */
+
+export const SAVINGS_KINDS: SavingsKind[] = ['emergencia', 'meta']
+
+/** El nombre del grupo en la Home. */
+export const SAVINGS_KIND_LABEL: Record<SavingsKind, string> = {
+  emergencia: 'Fondo de emergencia',
+  meta: 'Fondo de metas',
+}
+
+/** Cómo se llama el tipo al elegirlo en el formulario de un ahorro. */
+export const SAVINGS_KIND_CHOICE: Record<SavingsKind, string> = {
+  emergencia: 'Emergencia',
+  meta: 'Meta',
+}
+
+export interface FundGroup {
+  kind: SavingsKind
+  label: string
+  /** Suma de lo ahorrado en el grupo, en USD (la UI lo muestra en la moneda
+   *  de visualización del perfil). */
+  total_usd: number
+  goals: SavingsGoalView[]
+}
+
+/** Los ahorros vivos agrupados por tipo — la Home y la pantalla Ahorro leen
+ *  esto. Siempre devuelve los dos grupos, en el mismo orden, aunque alguno
+ *  esté vacío. Un ahorro sin tipo (base sin migrar) cuenta como meta. */
+export function fundsBreakdown(goals: SavingsGoalView[]): FundGroup[] {
+  const alive = goals.filter(g => !g.archived)
+  return SAVINGS_KINDS.map(kind => {
+    const inGroup = alive.filter(g => (g.kind ?? 'meta') === kind)
+    return {
+      kind,
+      label: SAVINGS_KIND_LABEL[kind],
+      total_usd: round2(inGroup.reduce((sum, g) => sum + g.balance_usd, 0)),
+      goals: inGroup,
+    }
+  })
 }

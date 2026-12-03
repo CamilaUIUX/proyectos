@@ -16,6 +16,9 @@ export type RecurringFrequency = 'mensual' | 'anual'
 export type SavingsFlow = 'aporte' | 'retiro' | 'traslado'
 export type SavingsReason = 'emergencia' | 'meta_cumplida' | 'cambio_planes' | 'otro'
 export type SavingsAllocationType = 'fixed' | 'percent'
+/** Tipo de un ahorro (sprint 11). La inversión NO es un tipo de ahorro: las
+ *  cuentas de inversión se tratan aparte. */
+export type SavingsKind = 'emergencia' | 'meta'
 
 export const CURRENCIES: Currency[] = ['USD', 'BOB', 'USDT', 'USDC', 'BTC']
 export const RATE_CURRENCIES: RateCurrency[] = ['BOB', 'USDT', 'USDC', 'BTC']
@@ -334,6 +337,8 @@ export interface SavingsGoal {
   /** El que se lleva lo que el reparto no asignó, ignorando su propia meta
    *  (§0.4). Como mucho uno activo por usuario. */
   is_catchall: boolean
+  /** Sprint 11 — 'emergencia' o 'meta'. Define en qué grupo cae en la Home. */
+  kind: SavingsKind
   sort_order: number
   archived: boolean
   /** Desde qué mes el plan puede organizar sobrantes (§4.5). */
@@ -372,6 +377,9 @@ export interface FinProfile {
    *  este perfil al mostrarlos (nunca lo guardado). Independiente de
    *  `tipo`: cualquier perfil puede pedir la suya. */
   display_currency: Currency
+  /** Sprint 11 — la cuenta que la Home muestra en grande. `null` si todavía
+   *  no se eligió una (o si la elegida se borró). */
+  favorite_account_id: string | null
 }
 
 /* ─── Presupuesto por proyecto (Sprint 10) ───────────────────────────────

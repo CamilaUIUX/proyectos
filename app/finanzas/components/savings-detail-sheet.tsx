@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { IconArrowsExchange, IconEdit, IconMinus } from '@tabler/icons-react'
+import { IconArrowsExchange, IconEdit, IconMinus, IconPlus } from '@tabler/icons-react'
 import { formatMoney, maskAmount } from '@/lib/finanzas/money'
 import { fromUsd } from '@/lib/finanzas/rates'
 import { SAVINGS_REASON_LABEL } from '@/lib/finanzas/savings'
@@ -15,18 +15,22 @@ export function SavingsDetailSheet({
   open,
   onClose,
   goalId,
+  onContribute,
   onEdit,
   onMove,
 }: {
   open: boolean
   onClose: () => void
   goalId: string | null
+  onContribute: () => void
   onEdit: () => void
   onMove: () => void
 }) {
   return (
     <Sheet open={open} onClose={onClose} title="">
-      {open && goalId && <SavingsDetail goalId={goalId} onClose={onClose} onEdit={onEdit} onMove={onMove} />}
+      {open && goalId && (
+        <SavingsDetail goalId={goalId} onClose={onClose} onContribute={onContribute} onEdit={onEdit} onMove={onMove} />
+      )}
     </Sheet>
   )
 }
@@ -34,11 +38,13 @@ export function SavingsDetailSheet({
 function SavingsDetail({
   goalId,
   onClose,
+  onContribute,
   onEdit,
   onMove,
 }: {
   goalId: string
   onClose: () => void
+  onContribute: () => void
   onEdit: () => void
   onMove: () => void
 }) {
@@ -111,7 +117,10 @@ function SavingsDetail({
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 'var(--fz-s2)' }}>
+      <div style={{ display: 'flex', gap: 'var(--fz-s2)', flexWrap: 'wrap' }}>
+        <Btn size="sm" onClick={onContribute}>
+          <IconPlus size={15} /> Aportar
+        </Btn>
         <Btn size="sm" variant="soft" onClick={onEdit}>
           <IconEdit size={15} /> Editar
         </Btn>

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { IconArchive, IconArrowDown, IconArrowUp, IconChartLine, IconPlus, IconRestore, IconWallet } from '@tabler/icons-react'
+import { IconArchive, IconArrowDown, IconArrowUp, IconChartLine, IconPlus, IconRestore, IconStar, IconStarFilled, IconWallet } from '@tabler/icons-react'
 import { formatMoney, maskAmount, parseDecimalInput } from '@/lib/finanzas/money'
 import { fromUsd } from '@/lib/finanzas/rates'
 import { todayISO } from '@/lib/finanzas/dates'
@@ -165,8 +165,17 @@ function AccountRow({
   onUpdateValue: () => void
   onError: (message: string) => void
 }) {
-  const { deleteOrArchiveAccount, reorderAccounts, accounts, rates, activeProfile, hidden } = useFinanzas()
+  const { deleteOrArchiveAccount, reorderAccounts, updateProfile, accounts, rates, activeProfile, hidden } = useFinanzas()
   const displayCurrency = activeProfile?.display_currency ?? 'USD'
+  // Sprint 11 — la cuenta favorita es la que la Home muestra en grande. Se
+  // guarda en el perfil; tocar la estrella de la que ya es favorita la quita.
+  const isFavorite = activeProfile?.favorite_account_id === account.id
+
+  async function toggleFavorite() {
+    if (!activeProfile) return
+    const result = await updateProfile(activeProfile.id, { favorite_account_id: isFavorite ? null : account.id })
+    if (result.error) onError(result.error)
+  }
 
   const activeSorted = accounts.filter(a => !a.archived).sort((a, b) => a.sort_order - b.sort_order)
   const idx = activeSorted.findIndex(a => a.id === account.id)
@@ -209,6 +218,17 @@ function AccountRow({
           </div>
         )}
       </div>
+      <button
+        type="button"
+        className="fz-icon-btn"
+        style={isFavorite ? { color: 'var(--fz-accent)' } : undefined}
+        onClick={toggleFavorite}
+        aria-pressed={isFavorite}
+        aria-label={isFavorite ? 'Quitar de favorita' : 'Marcar como cuenta favorita'}
+        title={isFavorite ? 'Cuenta favorita (la de la Home)' : 'Marcar como cuenta favorita'}
+      >
+        {isFavorite ? <IconStarFilled size={16} /> : <IconStar size={16} />}
+      </button>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginLeft: 4 }}>
         <button type="button" className="fz-icon-btn" style={{ width: 28, height: 28 }} onClick={() => move(-1)} disabled={idx <= 0} aria-label="Subir">
           <IconArrowUp size={14} />
